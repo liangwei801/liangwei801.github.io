@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>初中英语作文自动批改系统</title>
+    <!-- 引入Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入Font Awesome -->
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <!-- 引入语法检查库 -->
+    <script src="https://unpkg.com/grammarbot@1.0.0/dist/grammarbot-browser.min.js"></script>
+    
+    <!-- 配置Tailwind自定义颜色和字体 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4F46E5', // 主色调：靛蓝色，传达信任和专业
+                        secondary: '#EC4899', // 辅助色：粉色，适合初中生
+                        accent: '#10B981', // 强调色：绿色，用于成功状态
+                        warning: '#F59E0B', // 警告色：琥珀色，用于提示
+                        danger: '#EF4444', // 危险色：红色，用于错误标记
+                        light: '#F3F4F6', // 浅色背景
+                        dark: '#1F2937'  // 深色文本
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <!-- 自定义工具类 -->
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .text-shadow {
+                text-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            }
+            .transition-all-300 {
+                transition: all 300ms ease-in-out;
+            }
+            .error-highlight {
+                @apply bg-yellow-200 px-1 rounded-md border-b-2 border-danger relative cursor-pointer;
+            }
+        }
+    </style>
+    
+    <style>
+        /* 基础动画效果 */
+        .fade-in {
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        
+        /* 滚动条美化 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 4px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a1a1a1;
+        }
+        
+        /* 提示框样式 */
+        .tooltip {
+            position: relative;
+        }
+        
+        .tooltip .tooltip-text {
+            visibility: hidden;
+            width: 200px;
+            background-color: #374151;
+            color: #fff;
+            text-align: center;
+            border-radius: 6px;
+            padding: 8px;
+            position: absolute;
+            z-index: 1;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.3s;
+            font-size: 12px;
+        }
+        
+        .tooltip:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+        
+        /* 文本缩放相关 */
+        #essay-content {
+            transition: font-size 0.3s ease;
+        }
+        
+        /* 进度条样式 */
+        .progress-container {
+            height: 6px;
+            background-color: #e5e7eb;
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 10px 0;
+        }
+        
+        .progress-bar {
+            height: 100%;
+            background-color: #4F46E5;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+        
+        /* 文件列表虚拟化容器 */
+        .file-list-container {
+            max-height: 300px;
+            overflow-y: auto;
+            position: relative;
+            transition: max-height 0.3s ease;
+        }
+        
+        .virtual-list {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+        }
+        
+        .file-item {
+            padding: 8px;
+            border-bottom: 1px solid #f3f4f6;
+        }
+        
+        /* 批量处理状态提示 */
+        .batch-status {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            z-index: 100;
+            width: 300px;
+            display: none;
+        }
+    </style>
+</head>
+
+<body class="bg-gray-50 font-sans text-dark">
+    <!-- 顶部导航栏 -->
+    <header class="bg-primary text-white shadow-md fixed w-full top-0 z-50 transition-all duration-300" id="navbar">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center space-x-2">
+                <i class="fa fa-pencil-square-o text-2xl" aria-hidden="true"></i>
+                <h1 class="text-xl md:text-2xl font-bold">英语作文自动批改系统</h1>
+            </div>
+            
+            <div class="hidden md:flex items-center space-x-6">
+                <a href="#" class="hover:text-yellow-200 transition-colors duration-200 flex items-center">
+                    <i class="fa fa-home mr-1"></i> 首页
+                </a>
+                <a href="#" class="hover:text-yellow-200 transition-colors duration-200 flex items-center">
+                    <i class="fa fa-question-circle mr-1"></i> 使用帮助
+                </a>
+                <a href="#" class="hover:text-yellow-200 transition-colors duration-200 flex items-center">
+                    <i class="fa fa-info-circle mr-1"></i> 关于系统
+                </a>
+            </div>
+            
+            <button class="md:hidden text-white focus:outline-none" id="mobile-menu-button">
+                <i class="fa fa-bars text-xl"></i>
+            </button>
+        </div>
+        
+        <!-- 移动端菜单 -->
+        <div class="md:hidden hidden bg-primary-dark bg-opacity-95 w-full" id="mobile-menu">
+            <div class="container mx-auto px-4 py-2 flex flex-col space-y-3">
+                <a href="#" class="py-2 hover:text-yellow-200 transition-colors duration-200">
+                    <i class="fa fa-home mr-2"></i> 首页
+                </a>
+                <a href="#" class="py-2 hover:text-yellow-200 transition-colors duration-200">
+                    <i class="fa fa-question-circle mr-2"></i> 使用帮助
+                </a>
+                <a href="#" class="py-2 hover:text-yellow-200 transition-colors duration-200">
+                    <i class="fa fa-info-circle mr-2"></i> 关于系统
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="container mx-auto px-4 pt-24 pb-16">
+        <!-- 欢迎区域 -->
+        <section class="mb-10 text-center fade-in">
+            <h2 class="text-[clamp(1.5rem,3vw,2.5rem)] font-bold text-primary mb-4 text-shadow">
+                轻松批改英语作文，提升写作能力
+            </h2>
+            <p class="text-gray-600 max-w-2xl mx-auto text-[clamp(1rem,1.5vw,1.1rem)]">
+                上传你的英语作文图片，系统将自动识别内容并检查语法、拼写错误，
+                给出专业修改建议，帮助你快速提高英语写作水平。
+            </p>
+        </section>
+        
+        <!-- 主要功能区 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <!-- 左侧：上传区域 -->
+            <section class="lg:col-span-1 bg-white rounded-xl shadow-lg p-6 fade-in" style="animation-delay: 100ms;">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-xl font-bold text-primary flex items-center">
+                        <i class="fa fa-upload mr-2"></i> 上传作文
+                    </h3>
+                    <div class="tooltip">
+                        <i class="fa fa-question-circle text-gray-400 hover:text-primary cursor-pointer"></i>
+                        <span class="tooltip-text">支持JPG、PNG格式图片，单张不超过5MB</span>
+                    </div>
+                </div>
+                
+                <!-- 上传区域 -->
+                <div id="upload-area" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-primary transition-colors duration-300 cursor-pointer mb-6">
+                    <input type="file" id="file-upload" class="hidden" accept="image/*" multiple>
+                    <i class="fa fa-picture-o text-5xl text-gray-400 mb-3"></i>
+                    <p class="text-gray-500 mb-2">点击或拖拽图片到此处上传</p>
+                    <p class="text-gray-400 text-sm">支持批量上传，最多1000张图片</p>
+                </div>
+                
+                <!-- 已上传文件列表 -->
+                <div id="file-list" class="mb-6 hidden">
+                    <div class="flex justify-between items-center mb-2">
+                        <h4 class="font-medium text-gray-700 flex items-center">
+                            <i class="fa fa-files-o mr-1"></i> 已上传文件 <span id="file-count">(0/1000)</span>
+                        </h4>
+                        <button id="collapse-files" class="text-sm text-primary">
+                            <i class="fa fa-chevron-up"></i> 折叠
+                        </button>
+                    </div>
+                    
+                    <!-- 虚拟滚动容器 -->
+                    <div class="file-list-container border border-gray-200 rounded-lg">
+                        <div class="virtual-list" id="virtual-file-list"></div>
+                    </div>
+                    
+                    <!-- 批量上传进度条 -->
+                    <div class="progress-container hidden" id="upload-progress-container">
+                        <div class="progress-bar" id="upload-progress-bar"></div>
+                    </div>
+                </div>
+                
+                <!-- 操作按钮 -->
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <button id="process-btn" class="flex-1 bg-primary hover:bg-primary/90 text-white font-medium py-3 px-4 rounded-lg transition-colors duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                        <i class="fa fa-magic mr-2"></i> 开始批改
+                    </button>
+                    <button id="clear-btn" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium py-3 px-4 rounded-lg transition-colors duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                        <i class="fa fa-trash mr-2"></i> 清空
+                    </button>
+                </div>
+                
+                <!-- 批量操作 -->
+                <div class="mt-6 pt-6 border-t border-gray-100">
+                    <h4 class="font-medium text-gray-700 mb-3 flex items-center">
+                        <i class="fa fa-cubes mr-1"></i> 批量操作
+                    </h4>
+                    <button id="batch-process-btn" class="w-full bg-accent hover:bg-accent/90 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                        <i class="fa fa-bolt mr-2"></i> 一键批量批改
+                    </button>
+                    <button id="batch-correct-btn" class="w-full mt-2 bg-secondary hover:bg-secondary/90 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-300 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                        <i class="fa fa-check-circle mr-2"></i> 一键批量修改
+                    </button>
+                </div>
+            </section>
+            
+            <!-- 右侧：结果展示区 -->
+            <section class="lg:col-span-2 bg-white rounded-xl shadow-lg p-6 fade-in" style="animation-delay: 200ms;">
+                <div class="flex flex-wrap items-center justify-between mb-4 gap-2">
+                    <h3 class="text-xl font-bold text-primary flex items-center">
+                        <i class="fa fa-file-text-o mr-2"></i> 批改结果
+                    </h3>
+                    
+                    <!-- 文本控制 -->
+                    <div class="flex items-center space-x-3 bg-gray-100 rounded-lg p-1">
+                        <button id="text-smaller" class="p-1.5 rounded hover:bg-white transition-colors duration-200 tooltip">
+                            <i class="fa fa-font text-sm text-gray-600"></i>
+                            <span class="tooltip-text">减小字体</span>
+                        </button>
+                        <button id="text-reset" class="p-1.5 rounded hover:bg-white transition-colors duration-200 tooltip">
+                            <i class="fa fa-font text-gray-600"></i>
+                            <span class="tooltip-text">恢复默认字体</span>
+                        </button>
+                        <button id="text-larger" class="p-1.5 rounded hover:bg-white transition-colors duration-200 tooltip">
+                            <i class="fa fa-font text-lg text-gray-600"></i>
+                            <span class="tooltip-text">增大字体</span>
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 结果统计 -->
+                <div id="stats-container" class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 hidden">
+                    <div class="bg-blue-50 p-3 rounded-lg border border-blue-100">
+                        <p class="text-sm text-blue-600">总字数</p>
+                        <p class="text-xl font-bold text-blue-800" id="word-count">0</p>
+                    </div>
+                    <div class="bg-red-50 p-3 rounded-lg border border-red-100">
+                        <p class="text-sm text-red-600">语法错误</p>
+                        <p class="text-xl font-bold text-red-800" id="grammar-errors">0</p>
+                    </div>
+                    <div class="bg-orange-50 p-3 rounded-lg border border-orange-100">
+                        <p class="text-sm text-orange-600">拼写错误</p>
+                        <p class="text-xl font-bold text-orange-800" id="spelling-errors">0</p>
+                    </div>
+                    <div class="bg-purple-50 p-3 rounded-lg border border-purple-100">
+                        <p class="text-sm text-purple-600">逻辑建议</p>
+                        <p class="text-xl font-bold text-purple-800" id="logic-suggestions">0</p>
+                    </div>
+                </div>
+                
+                <!-- 初始状态提示 -->
+                <div id="initial-state" class="text-center py-16 text-gray-400">
+                    <i class="fa fa-comment-o text-5xl mb-4"></i>
+                    <p>上传作文并点击"开始批改"按钮查看结果</p>
+                </div>
+                
+                <!-- 加载状态 -->
+                <div id="loading-state" class="text-center py-16 hidden">
+                    <div class="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary mb-4"></div>
+                    <p class="text-gray-600">正在处理，请稍候...</p>
+                    <p class="text-gray-400 text-sm mt-2">识别图片内容并检查错误中</p>
+                </div>
+                
+                <!-- 结果显示区域 -->
+                <div id="result-container" class="hidden">
+                    <!-- 作文内容 -->
+                    <div class="bg-gray-50 rounded-lg p-5 mb-6 border border-gray-100 min-h-[200px] leading-relaxed" id="essay-content">
+                        <!-- 作文内容将在这里显示 -->
+                    </div>
+                    
+                    <!-- 错误列表 -->
+                    <div class="bg-gray-50 rounded-lg p-5 border border-gray-100">
+                        <h4 class="font-medium text-gray-700 mb-3 flex items-center">
+                            <i class="fa fa-list-alt mr-2"></i> 修改建议
+                        </h4>
+                        <div id="suggestions-list" class="space-y-3 max-h-60 overflow-y-auto">
+                            <!-- 建议将在这里显示 -->
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- 分页导航（用于多份作文） -->
+                <div id="pagination" class="mt-6 flex items-center justify-center hidden">
+                    <button id="prev-essay" class="p-2 rounded hover:bg-gray-100 transition-colors duration-200 mr-2 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                        <i class="fa fa-chevron-left text-gray-600"></i>
+                    </button>
+                    <span id="essay-counter" class="text-gray-600 mx-2">1/1</span>
+                    <button id="next-essay" class="p-2 rounded hover:bg-gray-100 transition-colors duration-200 ml-2 disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+                        <i class="fa fa-chevron-right text-gray-600"></i>
+                    </button>
+                </div>
+            </section>
+        </div>
+        
+        <!-- 功能特点介绍 -->
+        <section class="mt-16 grid grid-cols-1 md:grid-cols-3 gap-6 fade-in" style="animation-delay: 300ms;">
+            <div class="bg-white rounded-xl shadow-md p-6 hover:shadow-lg transition-shadow duration-300">
+                <div class="w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-4">
+                    <i class="fa fa-eye text-primary text-xl"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2">智能识别</h3>
+                <p class="text-gray-600">采用百度OCR技术，精准识别图片中的英文文本，支持手写体和印刷体。</p>
+            </div>
+            
+            <div class="bg-white rounded-xl shadow-md p-6 hover:shadow-lg transition-shadow duration-300">
+                <div class="w-12 h-12 bg-secondary/10 rounded-full flex items-center justify-center mb-4">
+                    <i class="fa fa-check-square-o text-secondary text-xl"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2">多维度检查</h3>
+                <p class="text-gray-600">全面检查语法错误、拼写错误和逻辑问题，提供专业修改建议。</p>
+            </div>
+            
+            <div class="bg-white rounded-xl shadow-md p-6 hover:shadow-lg transition-shadow duration-300">
+                <div class="w-12 h-12 bg-accent/10 rounded-full flex items-center justify-center mb-4">
+                    <i class="fa fa-bolt text-accent text-xl"></i>
+                </div>
+                <h3 class="text-lg font-bold mb-2">高效批量处理</h3>
+                <p class="text-gray-600">支持多份作文同时上传和批改，一键完成所有修改，节省时间。</p>
+            </div>
+        </section>
+    </main>
+
+    <!-- 批量处理状态提示框 -->
+    <div class="batch-status" id="batch-status">
+        <div class="flex justify-between items-center mb-2">
+            <h4 class="font-medium">正在处理</h4>
+            <span id="batch-percentage">0%</span>
+        </div>
+        <div class="progress-container">
+            <div class="progress-bar" id="batch-progress-bar"></div>
+        </div>
+        <p class="text-sm text-gray-500 mt-2" id="batch-status-text">准备开始...</p>
+    </div>
+
+    <!-- 页脚 -->
+    <footer class="bg-dark text-white py-8">
+        <div class="container mx-auto px-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div>
+                    <h4 class="text-lg font-bold mb-4 flex items-center">
+                        <i class="fa fa-pencil-square-o mr-2"></i> 英语作文自动批改系统
+                    </h4>
+                    <p class="text-gray-400 text-sm">
+                        专为初中生设计的英语作文辅助工具，帮助学生快速提升英语写作能力。
+                    </p>
+                </div>
+                
+                <div>
+                    <h4 class="text-lg font-bold mb-4">快速链接</h4>
+                    <ul class="space-y-2 text-gray-400">
+                        <li><a href="#" class="hover:text-white transition-colors duration-200">使用指南</a></li>
+                        <li><a href="#" class="hover:text-white transition-colors duration-200">常见问题</a></li>
+                        <li><a href="#" class="hover:text-white transition-colors duration-200">联系我们</a></li>
+                    </ul>
+                </div>
+                
+                <div>
+                    <h4 class="text-lg font-bold mb-4">关注我们</h4>
+                    <div class="flex space-x-4">
+                        <a href="#" class="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center hover:bg-primary transition-colors duration-300">
+                            <i class="fa fa-weixin"></i>
+                        </a>
+                        <a href="#" class="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center hover:bg-primary transition-colors duration-300">
+                            <i class="fa fa-weibo"></i>
+                        </a>
+                        <a href="#" class="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center hover:bg-primary transition-colors duration-300">
+                            <i class="fa fa-qq"></i>
+                        </a>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="mt-8 pt-6 border-t border-gray-700 text-center text-gray-500 text-sm">
+                <p>© 2023 初中英语作文自动批改系统 版权所有</p>
+            </div>
+        </div>
+    </footer>
+
+    <!-- JavaScript 代码 -->
+    <script>
+        // 全局变量
+        const MAX_FILES = 1000; // 最大上传数量，可改为500
+        let uploadedFiles = [];
+        let visibleFiles = []; // 用于虚拟滚动的可见文件
+        let isListExpanded = true; // 文件列表是否展开
+        let currentEssayIndex = 0;
+        let essays = [];
+        let currentFontSize = 16; // 默认字体大小，单位px
+        
+        // DOM 元素
+        const fileUpload = document.getElementById('file-upload');
+        const uploadArea = document.getElementById('upload-area');
+        const fileList = document.getElementById('file-list');
+        const uploadedFilesList = document.getElementById('uploaded-files');
+        const processBtn = document.getElementById('process-btn');
+        const clearBtn = document.getElementById('clear-btn');
+        const batchProcessBtn = document.getElementById('batch-process-btn');
+        const batchCorrectBtn = document.getElementById('batch-correct-btn');
+        const initialState = document.getElementById('initial-state');
+        const loadingState = document.getElementById('loading-state');
+        const resultContainer = document.getElementById('result-container');
+        const essayContent = document.getElementById('essay-content');
+        const suggestionsList = document.getElementById('suggestions-list');
+        const statsContainer = document.getElementById('stats-container');
+        const wordCountEl = document.getElementById('word-count');
+        const grammarErrorsEl = document.getElementById('grammar-errors');
+        const spellingErrorsEl = document.getElementById('spelling-errors');
+        const logicSuggestionsEl = document.getElementById('logic-suggestions');
+        const pagination = document.getElementById('pagination');
+        const essayCounter = document.getElementById('essay-counter');
+        const prevEssayBtn = document.getElementById('prev-essay');
+        const nextEssayBtn = document.getElementById('next-essay');
+        const textSmallerBtn = document.getElementById('text-smaller');
+        const textResetBtn = document.getElementById('text-reset');
+        const textLargerBtn = document.getElementById('text-larger');
+        const mobileMenuButton = document.getElementById('mobile-menu-button');
+        const mobileMenu = document.getElementById('mobile-menu');
+        const navbar = document.getElementById('navbar');
+        const fileCountEl = document.getElementById('file-count');
+        const collapseFilesBtn = document.getElementById('collapse-files');
+        const virtualFileList = document.getElementById('virtual-file-list');
+        const fileListContainer = document.querySelector('.file-list-container');
+        const uploadProgressContainer = document.getElementById('upload-progress-container');
+        const uploadProgressBar = document.getElementById('upload-progress-bar');
+        const batchStatus = document.getElementById('batch-status');
+        const batchProgressBar = document.getElementById('batch-progress-bar');
+        const batchPercentage = document.getElementById('batch-percentage');
+        const batchStatusText = document.getElementById('batch-status-text');
+        
+        // 百度OCR API配置 - 请替换为你自己的API密钥
+        const BAIDU_OCR_API_KEY = '你的API_KEY';
+        const BAIDU_OCR_SECRET_KEY = '你的SECRET_KEY';
+        let accessToken = '';
+        
+        // 初始化语法检查器
+        const grammarChecker = new GrammarBot('en-US');
+        
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            // 获取百度OCR的访问令牌
+            getBaiduAccessToken();
+            
+            // 初始化虚拟滚动
+            initVirtualScroll();
+            
+            // 监听滚动事件，改变导航栏样式
+            window.addEventListener('scroll', () => {
+                if (window.scrollY > 10) {
+                    navbar.classList.add('py-2', 'bg-primary/95', 'backdrop-blur-sm');
+                    navbar.classList.remove('py-3', 'bg-primary');
+                } else {
+                    navbar.classList.add('py-3', 'bg-primary');
+                    navbar.classList.remove('py-2', 'bg-primary/95', 'backdrop-blur-sm');
+                }
+            });
+            
+            // 移动端菜单切换
+            mobileMenuButton.addEventListener('click', () => {
+                mobileMenu.classList.toggle('hidden');
+            });
+            
+            // 上传区域点击触发文件选择
+            uploadArea.addEventListener('click', () => {
+                fileUpload.click();
+            });
+            
+            // 拖拽功能
+            uploadArea.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                uploadArea.classList.add('border-primary');
+            });
+            
+            uploadArea.addEventListener('dragleave', () => {
+                uploadArea.classList.remove('border-primary');
+            });
+            
+            uploadArea.addEventListener('drop', (e) => {
+                e.preventDefault();
+                uploadArea.classList.remove('border-primary');
+                
+                if (e.dataTransfer.files.length) {
+                    handleFiles(e.dataTransfer.files);
+                }
+            });
+            
+            // 文件选择变化时处理
+            fileUpload.addEventListener('change', () => {
+                if (fileUpload.files.length) {
+                    handleFiles(fileUpload.files);
+                }
+            });
+            
+            // 处理按钮点击事件
+            processBtn.addEventListener('click', processSelectedEssay);
+            clearBtn.addEventListener('click', clearAllFiles);
+            batchProcessBtn.addEventListener('click', processAllEssays);
+            batchCorrectBtn.addEventListener('click', correctAllEssays);
+            
+            // 分页按钮事件
+            prevEssayBtn.addEventListener('click', showPreviousEssay);
+            nextEssayBtn.addEventListener('click', showNextEssay);
+            
+            // 文本大小调整
+            textSmallerBtn.addEventListener('click', () => {
+                if (currentFontSize > 12) {
+                    currentFontSize -= 2;
+                    updateFontSize();
+                }
+            });
+            
+            textResetBtn.addEventListener('click', () => {
+                currentFontSize = 16;
+                updateFontSize();
+            });
+            
+            textLargerBtn.addEventListener('click', () => {
+                if (currentFontSize < 24) {
+                    currentFontSize += 2;
+                    updateFontSize();
+                }
+            });
+            
+            // 文件列表折叠/展开功能
+            collapseFilesBtn.addEventListener('click', () => {
+                isListExpanded = !isListExpanded;
+                
+                if (isListExpanded) {
+                    fileListContainer.style.maxHeight = '300px';
+                    collapseFilesBtn.innerHTML = '<i class="fa fa-chevron-up"></i> 折叠';
+                    renderVisibleFiles(); // 重新渲染可见文件
+                } else {
+                    fileListContainer.style.maxHeight = '0';
+                    collapseFilesBtn.innerHTML = '<i class="fa fa-chevron-down"></i> 展开';
+                }
+            });
+        });
+        
+        // 更新字体大小
+        function updateFontSize() {
+            essayContent.style.fontSize = `${currentFontSize}px`;
+        }
+        
+        // 处理上传的文件
+        function handleFiles(files) {
+            // 计算可上传的文件数量
+            const remainingSlots = MAX_FILES - uploadedFiles.length;
+            const filesToProcess = Array.from(files).slice(0, remainingSlots);
+            
+            if (filesToProcess.length === 0) {
+                alert(`最多只能上传${MAX_FILES}张图片`);
+                return;
+            }
+            
+            filesToProcess.forEach(file => {
+                // 检查文件类型
+                if (!file.type.startsWith('image/')) {
+                    alert('请上传图片文件');
+                    return;
+                }
+                
+                // 检查文件大小
+                if (file.size > 5 * 1024 * 1024) {
+                    alert('图片大小不能超过5MB');
+                    return;
+                }
+                
+                // 添加到已上传文件列表
+                uploadedFiles.push(file);
+            });
+            
+            // 更新文件计数
+            fileCountEl.textContent = `(${uploadedFiles.length}/${MAX_FILES})`;
+            
+            // 渲染可见文件（虚拟滚动）
+            renderVisibleFiles();
+            
+            // 显示文件列表区域
+            fileList.classList.remove('hidden');
+            
+            // 更新按钮状态
+            updateButtonStates();
+        }
+        
+        // 初始化虚拟滚动
+        function initVirtualScroll() {
+            fileListContainer.addEventListener('scroll', renderVisibleFiles);
+            window.addEventListener('resize', renderVisibleFiles);
+        }
+        
+        // 渲染可见文件（虚拟滚动核心逻辑）
+        function renderVisibleFiles() {
+            if (uploadedFiles.length === 0) return;
+            
+            const containerHeight = fileListContainer.clientHeight;
+            const scrollTop = fileListContainer.scrollTop;
+            const itemHeight = 40; // 每个文件项的高度
+            
+            // 计算可见区域的起始和结束索引
+            const startIndex = Math.floor(scrollTop / itemHeight);
+            const endIndex = Math.ceil((scrollTop + containerHeight) / itemHeight);
+            
+            // 额外渲染一些项，使滚动更平滑
+            const visibleStart = Math.max(0, startIndex - 5);
+            const visibleEnd = Math.min(uploadedFiles.length, endIndex + 5);
+            
+            // 更新可见文件列表
+            visibleFiles = uploadedFiles.slice(visibleStart, visibleEnd);
+            
+            // 计算偏移量，使可见项对齐
+            virtualFileList.style.transform = `translateY(${visibleStart * itemHeight}px)`;
+            virtualFileList.style.height = `${uploadedFiles.length * itemHeight}px`;
+            
+            // 渲染可见项
+            virtualFileList.innerHTML = '';
+            visibleFiles.forEach((file, index) => {
+                const actualIndex = visibleStart + index;
+                const fileItem = createFileItem(file, actualIndex);
+                virtualFileList.appendChild(fileItem);
+            });
+        }
+        
+        // 创建文件项元素
+        function createFileItem(file, index) {
+            const fileItem = document.createElement('div');
+            fileItem.className = 'file-item flex items-center justify-between bg-white hover:bg-gray-50';
+            
+            // 显示文件名（截断长文件名）
+            let fileName = file.name;
+            if (fileName.length > 25) {
+                fileName = fileName.substring(0, 22) + '...';
+            }
+            
+            fileItem.innerHTML = `
+                <div class="flex items-center">
+                    <i class="fa fa-file-image-o text-primary mr-2"></i>
+                    <span class="text-sm truncate max-w-[200px]">${fileName}</span>
+                </div>
+                <button class="text-gray-400 hover:text-danger transition-colors duration-200 delete-file">
+                    <i class="fa fa-times"></i>
+                </button>
+            `;
+            
+            // 添加删除事件
+            fileItem.querySelector('.delete-file').addEventListener('click', (e) => {
+                e.stopPropagation();
+                deleteFile(index);
+            });
+            
+            return fileItem;
+        }
+        
+        // 删除文件
+        function deleteFile(index) {
+            // 从数组中移除
+            uploadedFiles.splice(index, 1);
+            
+            // 更新文件计数
+            fileCountEl.textContent = `(${uploadedFiles.length}/${MAX_FILES})`;
+            
+            // 重新渲染可见文件
+            renderVisibleFiles();
+            
+            // 如果没有文件了，隐藏文件列表
+            if (uploadedFiles.length === 0) {
+                fileList.classList.add('hidden');
+            }
+            
+            // 更新按钮状态
+            updateButtonStates();
+        }
+        
+        // 清空所有文件
+        function clearAllFiles() {
+            if (confirm(`确定要清空所有${uploadedFiles.length}个上传的文件吗？`)) {
+                uploadedFiles = [];
+                virtualFileList.innerHTML = '';
+                fileList.classList.add('hidden');
+                updateButtonStates();
+            }
+        }
+        
+        // 更新按钮状态
+        function updateButtonStates() {
+            const hasFiles = uploadedFiles.length > 0;
+            processBtn.disabled = !hasFiles;
+            clearBtn.disabled = !hasFiles;
+            batchProcessBtn.disabled = !hasFiles;
+            batchCorrectBtn.disabled = essays.length === 0;
+        }
+        
+        // 获取百度OCR的访问令牌
+        async function getBaiduAccessToken() {
+            try {
+                const response = await fetch(`https://aip.baidubce.com/oauth/2.0/token?grant_type=client_credentials&client_id=${BAIDU_OCR_API_KEY}&client_secret=${BAIDU_OCR_SECRET_KEY}`);
+                const data = await response.json();
+                accessToken = data.access_token;
+            } catch (error) {
+                console.error('获取百度OCR访问令牌失败:', error);
+                alert('初始化系统失败，请刷新页面重试');
+            }
+        }
+        
+        // 处理选中的作文
+        async function processSelectedEssay() {
+            // 显示加载状态
+            showLoadingState();
+            
+            try {
+                // 处理当前选中的文件（默认第一个）
+                const file = uploadedFiles[0];
+                await processEssayFile(file, 0);
+                
+                // 显示结果
+                currentEssayIndex = 0;
+                showEssayResult(currentEssayIndex);
+                updatePagination();
+            } catch (error) {
+                console.error('处理作文失败:', error);
+                alert('处理作文失败: ' + error.message);
+                showInitialState();
+            }
+        }
+        
+        // 处理所有作文
+        async function processAllEssays() {
+            if (uploadedFiles.length === 0) return;
+            
+            // 显示批量处理状态框
+            batchStatus.style.display = 'block';
+            batchProgressBar.style.width = '0%';
+            batchPercentage.textContent = '0%';
+            batchStatusText.textContent = `准备处理 ${uploadedFiles.length} 个文件...`;
+            
+            // 清空之前的结果
+            essays = [];
+            let completed = 0;
+            
+            try {
+                // 限制并发处理数量为5，避免请求过多
+                const concurrency = 5;
+                const totalFiles = uploadedFiles.length;
+                
+                // 分批处理
+                for (let i = 0; i < totalFiles; i += concurrency) {
+                    const batch = uploadedFiles.slice(i, i + concurrency);
+                    const promises = batch.map((file, idx) => {
+                        const actualIndex = i + idx;
+                        return processEssayFile(file, actualIndex)
+                            .then(() => {
+                                completed++;
+                                const progress = Math.floor((completed / totalFiles) * 100);
+                                batchProgressBar.style.width = `${progress}%`;
+                                batchPercentage.textContent = `${progress}%`;
+                                batchStatusText.textContent = `正在处理: ${file.name} (${completed}/${totalFiles})`;
+                            });
+                    });
+                    
+                    // 等待当前批次完成
+                    await Promise.all(promises);
+                }
+                
+                // 处理完成
+                batchStatusText.textContent = `处理完成！共处理 ${totalFiles} 个文件`;
+                
+                // 显示第一个结果
+                currentEssayIndex = 0;
+                showEssayResult(currentEssayIndex);
+                updatePagination();
+                updateButtonStates();
+                
+                // 3秒后隐藏状态框
+                setTimeout(() => {
+                    batchStatus.style.display = 'none';
+                }, 3000);
+                
+            } catch (error) {
+                console.error('批量处理作文失败:', error);
+                batchStatusText.textContent = `处理失败: ${error.message}`;
+                alert('处理作文失败: ' + error.message);
+            }
+        }
+        
+        // 处理单个作文文件
+        async function processEssayFile(file, index) {
+            // 1. 将图片转换为Base64
+            const base64Image = await convertImageToBase64(file);
+            
+            // 2. 调用百度OCR识别文本
+            const ocrResult = await callBaiduOCR(base64Image);
+            
+            if (!ocrResult || !ocrResult.words_result || ocrResult.words_result.length === 0) {
+                throw new Error('无法识别图片中的文本，请确保图片清晰且包含英文内容');
+            }
+            
+            // 提取识别的文本
+            let essayText = '';
+            ocrResult.words_result.forEach(item => {
+                essayText += item.words + ' ';
+            });
+            
+            // 3. 检查语法错误
+            const grammarResult = await checkGrammar(essayText);
+            
+            // 4. 保存结果
+            if (index < essays.length) {
+                essays[index] = {
+                    originalText: essayText,
+                    correctedText: essayText, // 初始化为原始文本
+                    errors: grammarResult.matches || [],
+                    fileName: file.name
+                };
+            } else {
+                essays.push({
+                    originalText: essayText,
+                    correctedText: essayText,
+                    errors: grammarResult.matches || [],
+                    fileName: file.name
+                });
+            }
+        }
+        
+        // 将图片转换为Base64
+        function convertImageToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    // 去掉Base64前缀，只保留数据部分
+                    const base64 = e.target.result.split(',')[1];
+                    resolve(base64);
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+        
+        // 调用百度OCR API
+        async function callBaiduOCR(imageBase64) {
+            if (!accessToken) {
+                await getBaiduAccessToken();
+            }
+            
+            const response = await fetch(`https://aip.baidubce.com/rest/2.0/ocr/v1/general_basic?access_token=${accessToken}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded'
+                },
+                body: `image=${encodeURIComponent(imageBase64)}&language_type=ENG`
+            });
+            
+            const result = await response.json();
+            
+            if (result.error_code) {
+                throw new Error(`OCR识别失败: ${result.error_msg}`);
+            }
+            
+            return result;
+        }
+        
+        // 检查语法错误
+        async function checkGrammar(text) {
+            // 对于演示，我们使用grammarbot库
+            // 实际应用中可能需要更专业的API
+            try {
+                return await grammarChecker.check(text);
+            } catch (error) {
+                console.error('语法检查失败:', error);
+                // 返回空结果，避免整个流程失败
+                return { matches: [] };
+            }
+        }
+        
+        // 显示作文结果
+        function showEssayResult(index) {
+            if (index < 0 || index >= essays.length) return;
+            
+            const essay = essays[index];
+            
+            // 更新统计信息
+            updateStats(essay);
+            
+            // 显示带错误标记的作文内容
+            displayEssayWithErrors(essay);
+            
+            // 显示建议列表
+            displaySuggestions(essay);
+            
+            // 显示结果区域
+            showResultState();
+        }
+        
+        // 更新统计信息
+        function updateStats(essay) {
+            statsContainer.classList.remove('hidden');
+            
+            // 计算总字数
+            const wordCount = essay.originalText.split(/\s+/).filter(word => word.length > 0).length;
+            wordCountEl.textContent = wordCount;
+            
+            // 分类错误
+            let grammarErrors = 0;
+            let spellingErrors = 0;
+            let logicSuggestions = 0;
+            
+            essay.errors.forEach(error => {
+                if (error.ruleId.includes('GRAMMAR')) {
+                    grammarErrors++;
+                } else if (error.ruleId.includes('SPELLING')) {
+                    spellingErrors++;
+                } else {
+                    logicSuggestions++;
+                }
+            });
+            
+            grammarErrorsEl.textContent = grammarErrors;
+            spellingErrorsEl.textContent = spellingErrors;
+            logicSuggestionsEl.textContent = logicSuggestions;
+        }
+        
+        // 显示带错误标记的作文内容
+        function displayEssayWithErrors(essay) {
+            let displayText = essay.originalText;
+            
+            // 按错误位置从后往前处理，避免替换影响索引
+            const sortedErrors = [...essay.errors].sort((a, b) => b.offset - a.offset);
+            
+            sortedErrors.forEach((error, index) => {
+                const errorText = displayText.substring(error.offset, error.offset + error.length);
+                const replacement = `<span class="error-highlight" data-error-index="${index}">${errorText}</span>`;
+                
+                // 替换错误文本
+                displayText = displayText.substring(0, error.offset) + 
+                              replacement + 
+                              displayText.substring(error.offset + error.length);
+            });
+            
+            essayContent.innerHTML = displayText;
+            
+            // 为错误添加悬停提示
+            document.querySelectorAll('.error-highlight').forEach(span => {
+                const errorIndex = span.dataset.errorIndex;
+                const error = sortedErrors[errorIndex];
+                
+                span.addEventListener('mouseenter', (e) => {
+                    // 创建提示框
+                    const tooltip = document.createElement('div');
+                    tooltip.className = 'absolute bottom-full left-0 mb-2 bg-dark text-white text-xs p-2 rounded shadow-lg z-10 max-w-xs';
+                    tooltip.innerHTML = `<p class="font-medium mb-1">建议修改:</p><p>${error.replacements[0]?.value || '无可用替换建议'}</p>`;
+                    tooltip.id = 'error-tooltip';
+                    
+                    span.appendChild(tooltip);
+                });
+                
+                span.addEventListener('mouseleave', () => {
+                    const tooltip = document.getElementById('error-tooltip');
+                    if (tooltip) {
+                        tooltip.remove();
+                    }
+                });
+                
+                // 点击错误直接替换
+                span.addEventListener('click', () => {
+                    if (error.replacements && error.replacements.length > 0) {
+                        replaceError(essay, error, error.replacements[0].value);
+                        showEssayResult(currentEssayIndex);
+                    }
+                });
+            });
+        }
+        
+        // 显示建议列表
+        function displaySuggestions(essay) {
+            suggestionsList.innerHTML = '';
+            
+            if (essay.errors.length === 0) {
+                suggestionsList.innerHTML = '<p class="text-green-600 text-center py-3">恭喜！未发现明显错误</p>';
+                return;
+            }
+            
+            essay.errors.forEach((error, index) => {
+                const suggestionItem = document.createElement('div');
+                suggestionItem.className = 'bg-white p-3 rounded-lg border border-gray-100 hover:border-primary transition-colors duration-200';
+                
+                // 确定错误类型
+                let errorType = '其他问题';
+                let errorClass = 'bg-gray-100';
+                
+                if (error.ruleId.includes('GRAMMAR')) {
+                    errorType = '语法错误';
+                    errorClass = 'bg-red-100';
+                } else if (error.ruleId.includes('SPELLING')) {
+                    errorType = '拼写错误';
+                    errorClass = 'bg-orange-100';
+                }
+                
+                // 获取错误上下文
+                const context = getErrorContext(essay.originalText, error.offset, error.length);
+                
+                suggestionItem.innerHTML = `
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-medium px-2 py-0.5 rounded ${errorClass} text-gray-700">${errorType}</span>
+                        <button class="text-sm text-primary hover:text-primary/80 correct-btn" data-error-index="${index}">
+                            采纳建议
+                        </button>
+                    </div>
+                    <p class="text-sm text-gray-600 mb-1">错误: <span class="font-medium text-danger">${error.matchedText}</span></p>
+                    <p class="text-sm text-gray-600 mb-1">上下文: <span class="italic">${context}</span></p>
+                    <p class="text-sm text-green-700">建议: ${error.replacements[0]?.value || '无可用替换建议'}</p>
+                `;
+                
+                // 添加采纳建议事件
+                suggestionItem.querySelector('.correct-btn').addEventListener('click', () => {
+                    if (error.replacements && error.replacements.length > 0) {
+                        replaceError(essay, error, error.replacements[0].value);
+                        showEssayResult(currentEssayIndex);
+                    }
+                });
+                
+                suggestionsList.appendChild(suggestionItem);
+            });
+        }
+        
+        // 获取错误上下文
+        function getErrorContext(text, offset, length) {
+            const start = Math.max(0, offset - 20);
+            const end = Math.min(text.length, offset + length + 20);
+            
+            let context = text.substring(start, end);
+            
+            // 添加省略号
+            if (start > 0) context = '...' + context;
+            if (end < text.length) context = context + '...';
+            
+            return context;
+        }
+        
+        // 替换错误
+        function replaceError(essay, error, replacement) {
+            // 更新纠正后的文本
+            essay.correctedText = essay.correctedText.substring(0, error.offset) + 
+                                 replacement + 
+                                 essay.correctedText.substring(error.offset + error.length);
+            
+            // 从错误列表中移除已纠正的错误
+            essay.errors = essay.errors.filter(e => !(e.offset === error.offset && e.length === error.length));
+        }
+        
+        // 一键批量修改当前作文
+        function correctCurrentEssay() {
+            const essay = essays[currentEssayIndex];
+            
+            if (essay.errors.length === 0) {
+                alert('当前作文没有需要修改的错误');
+                return;
+            }
+            
+            // 按错误位置从后往前替换，避免索引问题
+            const sortedErrors = [...essay.errors].sort((a, b) => b.offset - a.offset);
+            
+            sortedErrors.forEach(error => {
+                if (error.replacements && error.replacements.length > 0) {
+                    replaceError(essay, error, error.replacements[0].value);
+                }
+            });
+            
+            showEssayResult(currentEssayIndex);
+        }
+        
+        // 一键批量修改所有作文
+        function correctAllEssays() {
+            if (essays.length === 0) return;
+            
+            essays.forEach(essay => {
+                // 按错误位置从后往前替换
+                const sortedErrors = [...essay.errors].sort((a, b) => b.offset - a.offset);
+                
+                sortedErrors.forEach(error => {
+                    if (error.replacements && error.replacements.length > 0) {
+                        replaceError(essay, error, error.replacements[0].value);
+                    }
+                });
+            });
+            
+            showEssayResult(currentEssayIndex);
+            alert('所有作文已完成自动修改');
+        }
+        
+        // 显示上一篇作文
+        function showPreviousEssay() {
+            if (currentEssayIndex > 0) {
+                currentEssayIndex--;
+                showEssayResult(currentEssayIndex);
+                updatePagination();
+            }
+        }
+        
+        // 显示下一篇作文
+        function showNextEssay() {
+            if (currentEssayIndex < essays.length - 1) {
+                currentEssayIndex++;
+                showEssayResult(currentEssayIndex);
+                updatePagination();
+            }
+        }
+        
+        // 更新分页状态
+        function updatePagination() {
+            if (essays.length <= 1) {
+                pagination.classList.add('hidden');
+                return;
+            }
+            
+            pagination.classList.remove('hidden');
+            essayCounter.textContent = `${currentEssayIndex + 1}/${essays.length}`;
+            prevEssayBtn.disabled = currentEssayIndex === 0;
+            nextEssayBtn.disabled = currentEssayIndex === essays.length - 1;
+        }
+        
+        // 显示初始状态
+        function showInitialState() {
+            initialState.classList.remove('hidden');
+            loadingState.classList.add('hidden');
+            resultContainer.classList.add('hidden');
+            statsContainer.classList.add('hidden');
+            pagination.classList.add('hidden');
+        }
+        
+        // 显示加载状态
+        function showLoadingState() {
+            initialState.classList.add('hidden');
+            loadingState.classList.remove('hidden');
+            resultContainer.classList.add('hidden');
+            statsContainer.classList.add('hidden');
+            pagination.classList.add('hidden');
+        }
+        
+        // 显示结果状态
+        function showResultState() {
+            initialState.classList.add('hidden');
+            loadingState.classList.add('hidden');
+            resultContainer.classList.remove('hidden');
+            statsContainer.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
